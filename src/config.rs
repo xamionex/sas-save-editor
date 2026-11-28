@@ -1,4 +1,5 @@
-use directories::ProjectDirs;
+use directories::BaseDirs;
+use sas_parser::Edition;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -7,6 +8,10 @@ use std::path::PathBuf;
 pub struct SaveEditorConfig {
     #[serde(default)]
     pub game_path: Option<PathBuf>,
+
+    /// Salt and Sanctuary game folder. SaS2 uses `game_path`.
+    #[serde(default)]
+    pub sas1_game_path: Option<PathBuf>,
 
     #[serde(default = "default_item_icon_size")]
     pub item_icon_size: f32,
@@ -36,6 +41,10 @@ pub struct SaveEditorConfig {
     #[serde(default)]
     pub adjust_black_pearls_on_level_change: bool,
 
+    /// SaS2 only: check the level-derived skill point budget.
+    #[serde(default)]
+    pub account_for_level: bool,
+
     #[serde(default)]
     pub sync_black_starstones: bool,
 
@@ -44,9 +53,6 @@ pub struct SaveEditorConfig {
 
     #[serde(default)]
     pub remove_gray_starstones: bool,
-
-    #[serde(default)]
-    pub account_for_level: bool,
 
     #[serde(default)]
     pub account_for_starstones: bool,
@@ -66,6 +72,10 @@ pub struct SaveEditorConfig {
     /// Draw a palette swatch bar under the cosmetics color tiles (eye/hair/beard/eyebrow).
     #[serde(default = "default_true")]
     pub cosmetic_color_swatches: bool,
+
+    /// Show save fields the game writes but does not read, such as the SaS1 expunged counter.
+    #[serde(default)]
+    pub show_unused_values: bool,
 
     #[serde(default)]
     pub equipment_panel_width: f32,
@@ -185,6 +195,7 @@ impl Default for SaveEditorConfig {
     fn default() -> Self {
         Self {
             game_path: None,
+            sas1_game_path: None,
             item_icon_size: default_item_icon_size(),
             grid_font_size: default_grid_font_size(),
             sidebar_font_size: default_sidebar_font_size(),
@@ -193,15 +204,16 @@ impl Default for SaveEditorConfig {
             drag_value_sensitivity: default_drag_sensitivity(),
             dummy_drag_value: 0.0,
             adjust_black_pearls_on_level_change: false,
+            account_for_level: false,
             sync_black_starstones: false,
             add_gray_starstones: false,
             remove_gray_starstones: false,
-            account_for_level: false,
             account_for_starstones: false,
             upgrade_style: crate::tabs::multisel::UpgradeStyle::Digits,
             artifact_seed_style: crate::tabs::multisel::UpgradeStyle::Digits,
             group_by_category: true,
             cosmetic_color_swatches: true,
+            show_unused_values: false,
             equipment_panel_width: 0.0,
             add_items_panel_width: 0.0,
             skilltree_panel_width: 0.0,
@@ -229,29 +241,60 @@ impl Default for SaveEditorConfig {
 }
 
 impl SaveEditorConfig {
-    pub fn load() -> Self {
-        if let Some(proj_dirs) = ProjectDirs::from("com", "amione", "SaS2SaveEditor") {
-            let config_file = proj_dirs.config_dir().join("config.json");
-            if let Ok(data) = fs::read_to_string(&config_file) {
-                if let Ok(config) = serde_json::from_str(&data) {
-                    return config;
+    pub fn config_dir(edition: Edition) -> Option<PathBuf> {
+        let name = match edition {
+            Edition::Sas1 => "sas1-save-editor",
+            Edition::Sas2 => "sas2-save-editor",
+        };
+        BaseDirs::new().map(|bases| bases.config_dir().join(name))
+    }
+
+    /// Old shared config location (`~/.config/sas2saveeditor`), used only for one-time migration.
+    fn legacy_config_file() -> Option<PathBuf> {
+        BaseDirs::new().map(|bases| {
+            bases
+                .config_dir()
+                .join("sas2saveeditor")
+                .join("config.json")
+        })
+    }
+
+    pub fn load(edition: Edition) -> Self {
+        let config = Self::default();
+        if let Some(dir) = Self::config_dir(edition) {
+            let file = dir.join("config.json");
+            if let Ok(data) = fs::read_to_string(&file) {
+                if let Ok(loaded) = serde_json::from_str::<Self>(&data) {
+                    return loaded;
+                }
+            }
+            // One-time migration from the old single-edition config.
+            if let Some(legacy) = Self::legacy_config_file() {
+                if legacy.exists() {
+                    if let Ok(data) = fs::read_to_string(&legacy) {
+                        if let Ok(loaded) = serde_json::from_str::<Self>(&data) {
+                            loaded.save(edition);
+                            return loaded;
+                        }
+                    }
                 }
             }
         }
-        Self::default()
+        config.save(edition);
+        config
     }
 
-    pub fn save(&self) {
-        if let Some(proj_dirs) = ProjectDirs::from("com", "amione", "SaS2SaveEditor") {
-            let config_dir = proj_dirs.config_dir();
-            if let Err(e) = fs::create_dir_all(config_dir) {
-                eprintln!("Failed to create config directory: {}", e);
-                return;
-            }
-            let config_file = config_dir.join("config.json");
-            if let Ok(data) = serde_json::to_string_pretty(self) {
-                let _ = fs::write(config_file, data);
-            }
+    pub fn save(&self, edition: Edition) {
+        let Some(config_dir) = Self::config_dir(edition) else {
+            return;
+        };
+        if let Err(e) = fs::create_dir_all(&config_dir) {
+            eprintln!("Failed to create config directory: {}", e);
+            return;
+        }
+        let config_file = config_dir.join("config.json");
+        if let Ok(data) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(config_file, data);
         }
     }
 }

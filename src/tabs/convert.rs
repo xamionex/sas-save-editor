@@ -2,7 +2,7 @@ use crate::app::SaveEditor;
 use eframe::egui;
 use egui::Ui;
 use rfd::FileDialog;
-use sas2_parser::SaveData;
+use sas_parser::SaveData;
 use std::fs;
 
 impl SaveEditor {
@@ -52,7 +52,7 @@ impl SaveEditor {
             .map(|p| p.to_path_buf());
 
         let mut dialog = FileDialog::new()
-            .add_filter("Salt and Sacrifice Save", &["slv"])
+            .add_filter("Salt and Sanctuary Save", &["slv"])
             .set_file_name("converted.slv");
         if let Some(dir) = start_dir {
             dialog = dialog.set_directory(dir);

@@ -1,25 +1,43 @@
 use egui::{Rect, TextureHandle, pos2};
 use image::RgbaImage;
-use sas2_parser::char_def::CharDef;
-use sas2_parser::loot_catalog::LootDef;
-use sas2_parser::subflags::SubFlagDefCatalog;
-use sas2_parser::xnb_loader::load_texture_from_path;
-use sas2_parser::xtexture::XTextureMeta;
+use sas_parser::char_def::CharDef;
+use sas_parser::loot_catalog::LootDef;
+use sas_parser::subflags::SubFlagDefCatalog;
+use sas_parser::xnb_loader::load_texture_from_path;
+use sas_parser::xtexture::XTextureMeta;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 
+/// How icons are laid out inside items.xnb. Both games use 128x128 tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtlasLayout {
+    /// One 32-wide grid of tiles.
+    Sas2,
+    /// Blocks of 512 tiles, each block 16 tiles wide, placed side by side.
+    Sas1,
+}
+
 /// The item icon atlas loaded from items.xnb.
-/// Icons are arranged in a 32-wide grid of 128×128 tiles.
 pub struct ItemAtlas {
     pub texture: TextureHandle,
     pub width: u32,
     pub height: u32,
+    pub layout: AtlasLayout,
 }
 
 impl ItemAtlas {
+    /// Load the Salt and Sacrifice atlas.
     pub fn load(game_path: &Path, ctx: &egui::Context) -> Result<Self, String> {
+        Self::load_with_layout(game_path, ctx, AtlasLayout::Sas2)
+    }
+
+    pub fn load_with_layout(
+        game_path: &Path,
+        ctx: &egui::Context,
+        layout: AtlasLayout,
+    ) -> Result<Self, String> {
         let path = game_path.join("Content").join("gfx").join("items.xnb");
         if !path.exists() {
             return Err(format!("items.xnb not found at {}", path.display()));
@@ -31,23 +49,37 @@ impl ItemAtlas {
         let pixels = img.into_vec();
         let size = [width as usize, height as usize];
         let color_image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
-        let texture = ctx.load_texture("items_atlas", color_image, Default::default());
+        let name = match layout {
+            AtlasLayout::Sas2 => "items_atlas",
+            AtlasLayout::Sas1 => "sas1_items_atlas",
+        };
+        let texture = ctx.load_texture(name, color_image, Default::default());
 
         Ok(Self {
             texture,
             width,
             height,
+            layout,
         })
     }
 
-    /// Returns the UV rect for the given loot definition's icon, or None if the item has no icon (img < 0).
-    pub fn icon_uv(&self, def: &LootDef) -> Option<Rect> {
-        if def.img < 0 {
+    /// Returns the UV rect for an icon index, or None when the index is negative or outside the atlas.
+    pub fn uv(&self, img: i32) -> Option<Rect> {
+        if img < 0 {
             return None;
         }
-        // Icons sit on a 32-wide grid of 128×128 tiles
-        let x = (def.img as u32 % 32) * 128;
-        let y = (def.img as u32 / 32) * 128;
+        let img = img as u32;
+        let (x, y) = match self.layout {
+            AtlasLayout::Sas2 => ((img % 32) * 128, (img / 32) * 128),
+            AtlasLayout::Sas1 => (
+                (img % 512 % 16) * 128 + (img / 512) * 2048,
+                (img % 512 / 16) * 128,
+            ),
+        };
+        // SaS2 has never been range checked, so keep its behaviour as it was.
+        if self.layout == AtlasLayout::Sas1 && (x + 128 > self.width || y + 128 > self.height) {
+            return None;
+        }
         let w = self.width as f32;
         let h = self.height as f32;
 
@@ -55,6 +87,11 @@ impl ItemAtlas {
             pos2(x as f32 / w, y as f32 / h),
             pos2((x + 128) as f32 / w, (y + 128) as f32 / h),
         ))
+    }
+
+    /// Returns the UV rect for the given loot definition's icon, or None if the item has no icon (img < 0).
+    pub fn icon_uv(&self, def: &LootDef) -> Option<Rect> {
+        self.uv(def.img)
     }
 }
 
@@ -88,7 +125,7 @@ impl MonsterTextureCache {
     pub(crate) fn set_game_path(&mut self, game_path: &Path) {
         self.game_path = Some(game_path.to_path_buf());
 
-        // Load sprite-cell metadata so assemble_monster_sprite can use the real srcRect / origin for each tile rather than assuming a 128×128 grid.
+        // Load sprite-cell metadata so assemble_monster_sprite can use the real srcRect / origin for each tile rather than assuming a 128x128 grid.
         let flagdefs_path = game_path.join("Content").join("gfx").join("flagdefs.zfd");
         let master_path = game_path.join("Content").join("gfx").join("master.zcm");
 
@@ -301,7 +338,7 @@ pub fn assemble_monster_sprite(
 
     fn compute_transform(
         idx: usize,
-        parts: &[sas2_parser::char_def::Part],
+        parts: &[sas_parser::char_def::Part],
         transforms: &mut Vec<Option<(f32, f32, f32)>>,
     ) -> (f32, f32, f32) {
         if let Some(t) = transforms[idx] {
@@ -520,5 +557,3 @@ pub fn assemble_monster_sprite(
 
     Some(canvas)
 }
-
-

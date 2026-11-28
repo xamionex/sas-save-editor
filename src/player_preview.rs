@@ -11,11 +11,13 @@
 
 use egui::{ColorImage, TextureHandle};
 use image::RgbaImage;
-use sas2_parser::char_def::CharDef;
-use sas2_parser::cosmetics::{AncestryCatalog, BeardCatalog, ColorCatalog, EyeCatalog, HairCatalog, SexCatalog};
-use sas2_parser::subflags::SubFlagDefCatalog;
-use sas2_parser::xnb_loader::load_texture_from_path;
-use sas2_parser::xtexture::{MasterTextures, XSpriteRaw};
+use sas_parser::char_def::CharDef;
+use sas_parser::cosmetics::{
+    AncestryCatalog, BeardCatalog, ColorCatalog, EyeCatalog, HairCatalog, SexCatalog,
+};
+use sas_parser::subflags::SubFlagDefCatalog;
+use sas_parser::xnb_loader::load_texture_from_path;
+use sas_parser::xtexture::{MasterTextures, XSpriteRaw};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -352,12 +354,8 @@ impl PlayerPreview {
             self.ensure_sheet(n);
         }
 
-        let composition = self.build_layers(
-            sel,
-            &body_cells,
-            hair_cells.as_ref(),
-            beard_cells.as_ref(),
-        );
+        let composition =
+            self.build_layers(sel, &body_cells, hair_cells.as_ref(), beard_cells.as_ref());
         if composition.layers.is_empty() {
             return None;
         }
@@ -446,7 +444,7 @@ impl PlayerPreview {
         let mut transforms: Vec<Option<(f32, f32, f32)>> = vec![None; frame.parts.len()];
         fn compute(
             idx: usize,
-            parts: &[sas2_parser::char_def::Part],
+            parts: &[sas_parser::char_def::Part],
             transforms: &mut Vec<Option<(f32, f32, f32)>>,
         ) -> (f32, f32, f32) {
             if let Some(t) = transforms[idx] {
@@ -473,13 +471,9 @@ impl PlayerPreview {
         }
 
         let white = (1.0, 1.0, 1.0);
-        let eye_color = EyeCatalog::get_all().get(sel.eye).map(|c| {
-            (
-                c.r as f32 / 255.0,
-                c.g as f32 / 255.0,
-                c.b as f32 / 255.0,
-            )
-        });
+        let eye_color = EyeCatalog::get_all()
+            .get(sel.eye)
+            .map(|c| (c.r as f32 / 255.0, c.g as f32 / 255.0, c.b as f32 / 255.0));
         let hair_color = ColorCatalog::get_all()
             .get(sel.hair_color)
             .map(|c| color_triplet(c, sel.hazeburnt));
@@ -634,7 +628,9 @@ impl PlayerPreview {
             }
 
             if has_face {
-                composition.head.extend(part_start..composition.layers.len());
+                composition
+                    .head
+                    .extend(part_start..composition.layers.len());
             }
         }
 
@@ -685,7 +681,10 @@ fn clothes_cell_for(cells: &[Option<XSpriteRaw>], body_cell: usize) -> Option<us
     })
 }
 
-fn color_triplet(c: &sas2_parser::cosmetics::color::CosmeticColor, hazeburnt: bool) -> (f32, f32, f32) {
+fn color_triplet(
+    c: &sas_parser::cosmetics::color::CosmeticColor,
+    hazeburnt: bool,
+) -> (f32, f32, f32) {
     let (r, g, b) = if hazeburnt {
         (c.burnt_r, c.burnt_g, c.burnt_b)
     } else {
@@ -802,12 +801,7 @@ fn union_of_all(layers: &[Layer]) -> Option<(f32, f32, f32, f32)> {
 }
 
 fn pad_rect(rect: (f32, f32, f32, f32), pad: f32) -> (f32, f32, f32, f32) {
-    (
-        rect.0 - pad,
-        rect.1 - pad,
-        rect.2 + pad,
-        rect.3 + pad,
-    )
+    (rect.0 - pad, rect.1 - pad, rect.2 + pad, rect.3 + pad)
 }
 
 fn upscale_nearest(img: &RgbaImage, zoom: u32) -> RgbaImage {
@@ -831,7 +825,12 @@ mod tests {
     use super::*;
     use image::Rgba;
 
-    fn cell(src: (i32, i32, i32, i32), origin: (f32, f32), flags: i32, char_ref: i32) -> XSpriteRaw {
+    fn cell(
+        src: (i32, i32, i32, i32),
+        origin: (f32, f32),
+        flags: i32,
+        char_ref: i32,
+    ) -> XSpriteRaw {
         XSpriteRaw {
             name_bytes: Vec::new(),
             src_rect: src,

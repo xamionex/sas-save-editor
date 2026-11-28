@@ -1,12 +1,12 @@
 [package]
-name = "sas2-save-editor"
-version = "1.4.8"
+name = "sas-save-editor"
+version = "1.4.9"
 edition = "2024"
 
 [dependencies]
-sas2-parser = { git = "https://github.com/xamionex/sas2-parser.git" }
-sas2-ui-theme = { git = "https://github.com/xamionex/sas2-ui-theme.git" }
-eframe = "0.36.2"
+sas-parser = { git = "https://github.com/xamionex/sas-parser.git" }
+sas-ui = { git = "https://github.com/xamionex/sas-ui.git" }
+eframe = { version = "0.36.2", features = ["glow"] }
 rfd = "0.17.2"
 directories = "6.0.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -19,9 +19,15 @@ winit = "0.30.13"
 [build-dependencies]
 winres = "0.1.12"
 
+# For testing
+[patch."https://github.com/xamionex/sas-parser.git"]
+sas-parser = { path = "../sas-parser" }
+
+[patch."https://github.com/xamionex/sas-ui.git"]
+sas-ui = { path = "../sas-ui" }
+
 [profile.release]
 opt-level = "z"
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true

@@ -7,7 +7,7 @@ use crate::artifact::{
 };
 use eframe::egui;
 use egui::Ui;
-use sas2_parser::{Item, SaveData, loot_names};
+use sas_parser::{Item, SaveData, loot_names};
 use std::collections::HashMap;
 
 /// Talisman slots used by GetCharmVal: 7/8 = ring slots, 9 = amulet, 20 = dagger.
@@ -15,7 +15,7 @@ const CHARM_SLOTS: [i32; 4] = [7, 8, 9, 20];
 
 /// Reroll the seed of an artifact within the tier range of the search scope.
 fn reroll_seed(
-    item: &mut sas2_parser::Item,
+    item: &mut sas_parser::Item,
     scope: SearchTierScope,
     current_tier: i32,
     min_tier: i32,
@@ -799,7 +799,7 @@ fn artifact_result_list(
                         ui.horizontal(|ui| match &laid_out[row] {
                             RowKind::GroupHeader(text) => {
                                 let collapsed = collapsed_groups.contains(text);
-                                let arrow = if collapsed { "▶" } else { "▼" };
+                                let arrow = if collapsed { ">" } else { "v" };
                                 let resp = ui.add_sized(
                                     [total_width, row_height],
                                     egui::Button::selectable(
@@ -988,7 +988,7 @@ impl SaveEditor {
             .resizable(true)
             .default_size(list_width)
             .min_size(120.0)
-            .frame(egui::Frame::NONE)
+            .frame(egui::Frame::side_top_panel(&ui.style()).inner_margin(egui::Margin::same(2)))
             .show(ui, |ui| {
                 ui.label(egui::RichText::new("Artifacts").strong());
                 // Row button widths, measured once: the label truncates into the remaining space so the buttons stay visible.
@@ -1126,6 +1126,7 @@ impl SaveEditor {
                 (full_width * 0.4).max(360.0)
             };
             let right_panel = egui::Panel::right("artifact_sidebar")
+                .frame(egui::Frame::side_top_panel(&ui.style()).inner_margin(egui::Margin::same(2)))
                 .resizable(true)
                 .default_size(sidebar_width)
                 .min_size(320.0)
@@ -1185,196 +1186,206 @@ impl SaveEditor {
             }
 
             // Central panel: the selected artifact header, search controls and the results list.
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.heading(&entry.name);
-                ui.label(format!("Type: Charm - {}", subtype_name));
-                ui.label(format!(
-                    "Rarity: {}",
-                    match artifact_rarity(&values) {
-                        0 => "Common".to_string(),
-                        1 => "Rare".to_string(),
-                        2 => "Very Rare".to_string(),
-                        3 => "Legendary".to_string(),
-                        _ => "Epic".to_string(),
-                    }
-                ));
-                ui.separator();
+            egui::CentralPanel::default()
+                .frame(egui::Frame::central_panel(&ui.style()).inner_margin(egui::Margin::same(2)))
+                .show(ui, |ui| {
+                    ui.heading(&entry.name);
+                    ui.label(format!("Type: Charm - {}", subtype_name));
+                    ui.label(format!(
+                        "Rarity: {}",
+                        match artifact_rarity(&values) {
+                            0 => "Common".to_string(),
+                            1 => "Rare".to_string(),
+                            2 => "Very Rare".to_string(),
+                            3 => "Legendary".to_string(),
+                            _ => "Epic".to_string(),
+                        }
+                    ));
+                    ui.separator();
 
-                artifact_header(
-                    ui,
-                    &mut self.artifact_match_search,
-                    &mut self.artifact_search_scope,
-                    &mut self.artifact_min_tier,
-                    &mut self.artifact_max_tier,
-                    drag_sensitivity,
-                    tier,
-                    seed,
-                    sel_idx,
-                    save,
-                    &mut search_changed,
-                );
-                // Remember the tier scope and sort settings when the config option is enabled.
-                if self.config.remember_artifact_search {
-                    let changed = self.config.artifact_search_scope != self.artifact_search_scope
-                        || self.config.artifact_result_sort_key != self.artifact_result_sort_key
-                        || self.config.artifact_result_sort_desc != self.artifact_result_sort_desc
-                        || self.config.artifact_result_sub_sort_key
-                            != self.artifact_result_sub_sort_key
-                        || self.config.artifact_result_sub_sort_desc
-                            != self.artifact_result_sub_sort_desc
-                        || self.config.artifact_use_sub_sort != self.artifact_use_sub_sort
-                        || self.config.artifact_result_group_by != self.artifact_result_group_by;
-                    self.config.artifact_search_scope = self.artifact_search_scope;
-                    self.config.artifact_result_sort_key = self.artifact_result_sort_key;
-                    self.config.artifact_result_sort_desc = self.artifact_result_sort_desc;
-                    self.config.artifact_result_sub_sort_key = self.artifact_result_sub_sort_key;
-                    self.config.artifact_result_sub_sort_desc = self.artifact_result_sub_sort_desc;
-                    self.config.artifact_use_sub_sort = self.artifact_use_sub_sort;
-                    self.config.artifact_result_group_by = self.artifact_result_group_by;
-                    if changed {
-                        self.config_save_timer = 0.1;
-                    }
-                }
-                ui.separator();
-
-                // The header can change the seed (tier/seed drags, reroll).
-                // Re-read it and the tier so the search follows the new seed/tier.
-                let seed = save
-                    .equipment
-                    .inventory_items
-                    .get(sel_idx)
-                    .map(artifact_seed)
-                    .unwrap_or(seed);
-                let tier = artifact_tier(seed);
-                if seed != entry.seed {
-                    search_changed = true;
-                }
-
-                // Live search: recompute both match lists whenever a setting changed.
-                if search_changed {
-                    recompute_matches(
-                        &mut self.artifact_exact_matches,
-                        &mut self.artifact_partial_matches,
-                        &self.artifact_desired_values,
-                        &self.artifact_can_values,
-                        subtype,
-                        self.artifact_search_scope,
+                    artifact_header(
+                        ui,
+                        &mut self.artifact_match_search,
+                        &mut self.artifact_search_scope,
+                        &mut self.artifact_min_tier,
+                        &mut self.artifact_max_tier,
+                        drag_sensitivity,
                         tier,
-                        self.artifact_min_tier,
-                        self.artifact_max_tier,
-                        &resalter_boosts,
+                        seed,
+                        sel_idx,
+                        save,
+                        &mut search_changed,
                     );
-                    // A new result set starts at the size-based cap again.
-                    self.artifact_result_limit = None;
-                    search_changed = false;
-                }
+                    // Remember the tier scope and sort settings when the config option is enabled.
+                    if self.config.remember_artifact_search {
+                        let changed = self.config.artifact_search_scope
+                            != self.artifact_search_scope
+                            || self.config.artifact_result_sort_key
+                                != self.artifact_result_sort_key
+                            || self.config.artifact_result_sort_desc
+                                != self.artifact_result_sort_desc
+                            || self.config.artifact_result_sub_sort_key
+                                != self.artifact_result_sub_sort_key
+                            || self.config.artifact_result_sub_sort_desc
+                                != self.artifact_result_sub_sort_desc
+                            || self.config.artifact_use_sub_sort != self.artifact_use_sub_sort
+                            || self.config.artifact_result_group_by
+                                != self.artifact_result_group_by;
+                        self.config.artifact_search_scope = self.artifact_search_scope;
+                        self.config.artifact_result_sort_key = self.artifact_result_sort_key;
+                        self.config.artifact_result_sort_desc = self.artifact_result_sort_desc;
+                        self.config.artifact_result_sub_sort_key =
+                            self.artifact_result_sub_sort_key;
+                        self.config.artifact_result_sub_sort_desc =
+                            self.artifact_result_sub_sort_desc;
+                        self.config.artifact_use_sub_sort = self.artifact_use_sub_sort;
+                        self.config.artifact_result_group_by = self.artifact_result_group_by;
+                        if changed {
+                            self.config_save_timer = 0.1;
+                        }
+                    }
+                    ui.separator();
 
-                // Apply a chosen seed from a match list (pending state set by the Apply button click, processed here so the lists can update).
-                if let Some(new_seed) = self.artifact_pending_apply.take()
-                    && let Some(item) = save.equipment.inventory_items.get_mut(sel_idx)
-                {
-                    item.artifact_seed = new_seed;
-                    item.upgrade = new_seed;
-                }
-                // Add a brand-new artifact with the chosen seed to the inventory.
-                if let Some(new_seed) = self.artifact_pending_add.take() {
-                    let loot_idx = save
+                    // The header can change the seed (tier/seed drags, reroll).
+                    // Re-read it and the tier so the search follows the new seed/tier.
+                    let seed = save
                         .equipment
                         .inventory_items
                         .get(sel_idx)
-                        .map(|i| i.loot_idx)
-                        .unwrap_or(0);
-                    save.equipment.inventory_items.push(Item {
-                        loot_idx,
-                        count: 1,
-                        upgrade: new_seed,
-                        stock_piled: false,
-                        artifact_seed: new_seed,
-                        item_version: 0,
-                        rarity: 1,
-                    });
-                }
-                // Add a brand-new stockpiled artifact with the chosen seed.
-                if let Some(new_seed) = self.artifact_pending_add_stockpile.take() {
-                    let loot_idx = save
-                        .equipment
-                        .inventory_items
-                        .get(sel_idx)
-                        .map(|i| i.loot_idx)
-                        .unwrap_or(0);
-                    save.equipment.inventory_items.push(Item {
-                        loot_idx,
-                        count: 1,
-                        upgrade: new_seed,
-                        stock_piled: true,
-                        artifact_seed: new_seed,
-                        item_version: 0,
-                        rarity: 1,
-                    });
-                }
+                        .map(artifact_seed)
+                        .unwrap_or(seed);
+                    let tier = artifact_tier(seed);
+                    if seed != entry.seed {
+                        search_changed = true;
+                    }
 
-                let scope_text = match self.artifact_search_scope {
-                    SearchTierScope::StaticTier => format!("tier {}", tier),
-                    SearchTierScope::MinMax => format!(
-                        "tiers {}-{}",
-                        self.artifact_min_tier, self.artifact_max_tier
-                    ),
-                    SearchTierScope::AllTiers => "all tiers".to_string(),
-                };
+                    // Live search: recompute both match lists whenever a setting changed.
+                    if search_changed {
+                        recompute_matches(
+                            &mut self.artifact_exact_matches,
+                            &mut self.artifact_partial_matches,
+                            &self.artifact_desired_values,
+                            &self.artifact_can_values,
+                            subtype,
+                            self.artifact_search_scope,
+                            tier,
+                            self.artifact_min_tier,
+                            self.artifact_max_tier,
+                            &resalter_boosts,
+                        );
+                        // A new result set starts at the size-based cap again.
+                        self.artifact_result_limit = None;
+                        search_changed = false;
+                    }
 
-                // The results list fill the rest of the central panel.
-                artifact_result_list(
-                    ui,
-                    "results_list",
-                    "Results",
-                    &scope_text,
-                    &self.artifact_match_search,
-                    &self.artifact_exact_matches,
-                    &self.artifact_partial_matches,
-                    &mut self.artifact_show_partial,
-                    &mut self.artifact_show_all_stats,
-                    subtype,
-                    &resalter_boosts,
-                    &mut self.artifact_result_sort_key,
-                    &mut self.artifact_result_sort_desc,
-                    &mut self.artifact_result_sub_sort_key,
-                    &mut self.artifact_result_sub_sort_desc,
-                    &mut self.artifact_use_sub_sort,
-                    &mut self.artifact_result_group_by,
-                    &mut self.artifact_collapsed_groups,
-                    &self.artifact_desired_values,
-                    &self.artifact_can_values,
-                    Some(sel_idx),
-                    &mut self.artifact_pending_apply,
-                    &mut self.artifact_pending_add,
-                    &mut self.artifact_pending_add_stockpile,
-                    &mut self.artifact_result_limit,
-                    self.config.always_load_all_results,
-                    ui.available_height().max(120.0),
-                );
+                    // Apply a chosen seed from a match list (pending state set by the Apply button click, processed here so the lists can update).
+                    if let Some(new_seed) = self.artifact_pending_apply.take()
+                        && let Some(item) = save.equipment.inventory_items.get_mut(sel_idx)
+                    {
+                        item.artifact_seed = new_seed;
+                        item.upgrade = new_seed;
+                    }
+                    // Add a brand-new artifact with the chosen seed to the inventory.
+                    if let Some(new_seed) = self.artifact_pending_add.take() {
+                        let loot_idx = save
+                            .equipment
+                            .inventory_items
+                            .get(sel_idx)
+                            .map(|i| i.loot_idx)
+                            .unwrap_or(0);
+                        save.equipment.inventory_items.push(Item {
+                            loot_idx,
+                            count: 1,
+                            upgrade: new_seed,
+                            stock_piled: false,
+                            artifact_seed: new_seed,
+                            item_version: 0,
+                            rarity: 1,
+                        });
+                    }
+                    // Add a brand-new stockpiled artifact with the chosen seed.
+                    if let Some(new_seed) = self.artifact_pending_add_stockpile.take() {
+                        let loot_idx = save
+                            .equipment
+                            .inventory_items
+                            .get(sel_idx)
+                            .map(|i| i.loot_idx)
+                            .unwrap_or(0);
+                        save.equipment.inventory_items.push(Item {
+                            loot_idx,
+                            count: 1,
+                            upgrade: new_seed,
+                            stock_piled: true,
+                            artifact_seed: new_seed,
+                            item_version: 0,
+                            rarity: 1,
+                        });
+                    }
 
-                // A search change triggered inside the panels must still recompute.
-                if search_changed {
-                    recompute_matches(
-                        &mut self.artifact_exact_matches,
-                        &mut self.artifact_partial_matches,
+                    let scope_text = match self.artifact_search_scope {
+                        SearchTierScope::StaticTier => format!("tier {}", tier),
+                        SearchTierScope::MinMax => format!(
+                            "tiers {}-{}",
+                            self.artifact_min_tier, self.artifact_max_tier
+                        ),
+                        SearchTierScope::AllTiers => "all tiers".to_string(),
+                    };
+
+                    // The results list fill the rest of the central panel.
+                    artifact_result_list(
+                        ui,
+                        "results_list",
+                        "Results",
+                        &scope_text,
+                        &self.artifact_match_search,
+                        &self.artifact_exact_matches,
+                        &self.artifact_partial_matches,
+                        &mut self.artifact_show_partial,
+                        &mut self.artifact_show_all_stats,
+                        subtype,
+                        &resalter_boosts,
+                        &mut self.artifact_result_sort_key,
+                        &mut self.artifact_result_sort_desc,
+                        &mut self.artifact_result_sub_sort_key,
+                        &mut self.artifact_result_sub_sort_desc,
+                        &mut self.artifact_use_sub_sort,
+                        &mut self.artifact_result_group_by,
+                        &mut self.artifact_collapsed_groups,
                         &self.artifact_desired_values,
                         &self.artifact_can_values,
-                        subtype,
-                        self.artifact_search_scope,
-                        tier,
-                        self.artifact_min_tier,
-                        self.artifact_max_tier,
-                        &resalter_boosts,
+                        Some(sel_idx),
+                        &mut self.artifact_pending_apply,
+                        &mut self.artifact_pending_add,
+                        &mut self.artifact_pending_add_stockpile,
+                        &mut self.artifact_result_limit,
+                        self.config.always_load_all_results,
+                        ui.available_height().max(120.0),
                     );
-                    // A new result set starts at the size-based cap again.
-                    self.artifact_result_limit = None;
-                }
-            });
+
+                    // A search change triggered inside the panels must still recompute.
+                    if search_changed {
+                        recompute_matches(
+                            &mut self.artifact_exact_matches,
+                            &mut self.artifact_partial_matches,
+                            &self.artifact_desired_values,
+                            &self.artifact_can_values,
+                            subtype,
+                            self.artifact_search_scope,
+                            tier,
+                            self.artifact_min_tier,
+                            self.artifact_max_tier,
+                            &resalter_boosts,
+                        );
+                        // A new result set starts at the size-based cap again.
+                        self.artifact_result_limit = None;
+                    }
+                });
         } else {
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.label("Select an artifact.");
-            });
+            egui::CentralPanel::default()
+                .frame(egui::Frame::central_panel(&ui.style()).inner_margin(egui::Margin::same(2)))
+                .show(ui, |ui| {
+                    ui.label("Select an artifact.");
+                });
         }
 
         self.selected_artifact = selected;

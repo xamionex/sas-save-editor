@@ -1,34 +1,42 @@
 use crate::app::SaveEditor;
 use eframe::egui;
 use egui::{ScrollArea, Ui};
-use sas2_parser::SaveData;
-use sas2_parser::types::ng_level;
+use sas_parser::SaveData;
+use sas_parser::types::ng_level;
+
+/// Shared flag list editor used by both game backends.
+pub fn flag_list(ui: &mut Ui, flags: &mut Vec<String>) -> bool {
+    let mut changed = false;
+    ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+        let mut to_remove = None;
+        for (i, flag) in flags.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                changed |= ui.text_edit_singleline(flag).changed();
+                if ui.button("Remove").clicked() {
+                    to_remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = to_remove {
+            flags.remove(i);
+            changed = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button("Add Flag").clicked() {
+            flags.push(String::new());
+            changed = true;
+        }
+    });
+    changed
+}
 
 impl SaveEditor {
     pub fn show_flags_ui(&mut self, ui: &mut Ui, save: &mut SaveData) {
         ui.label("Flags:");
-
-        ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
-            let mut to_remove = None;
-            for (i, flag) in save.flags.flags.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.text_edit_singleline(flag);
-                    if ui.button("🗑").clicked() {
-                        to_remove = Some(i);
-                    }
-                });
-            }
-            if let Some(i) = to_remove {
-                save.flags.flags.remove(i);
-                ng_level::update_ng_level(&mut save.flags);
-            }
-        });
-
-        ui.horizontal(|ui| {
-            if ui.button("Add Flag").clicked() {
-                save.flags.flags.push(String::new());
-            }
-        });
+        if flag_list(ui, &mut save.flags.flags) {
+            ng_level::update_ng_level(&mut save.flags);
+        }
 
         ui.separator();
 
@@ -55,5 +63,16 @@ impl SaveEditor {
             "Flags that preserve across NG cycles: v$t_AREA_NOWHERE, dawnlight_saved, shroud_saved, blueheart_saved, oath_saved, sheriff_saved, chaos_saved. \
              The flag $1ntr0 is automatically added if missing.",
         );
+    }
+}
+
+pub mod sas1 {
+    use crate::sas1_ui::Sas1State;
+    use eframe::egui;
+    use egui::Ui;
+    use sas_parser::sas1 as sas1_game;
+
+    pub fn flags(ui: &mut Ui, save: &mut sas1_game::SaveData, _state: &mut Sas1State) {
+        crate::tabs::flags::flag_list(ui, &mut save.flags);
     }
 }

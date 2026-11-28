@@ -5,7 +5,7 @@
 /// This module replicates that logic so the editor can show and reroll the values.
 ///
 /// Talisman (charm) values are also not stored: GetCharmVal(flag) counts how many equipped talismans share a flag and returns a tier (1.0 / 1.25 / 1.35 / 1.4) which stat formulas multiply by a per-flag vanilla magnitude.
-use sas2_parser::Item;
+use sas_parser::Item;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -1067,7 +1067,11 @@ mod tests {
         let resalter2 = HashMap::from([(0, range_o)]);
         let must3 = HashMap::from([(0, 20.0)]);
         let res3 = find_matches(3, 6, 6, &must3, &HashMap::new(), &resalter2);
-        assert_eq!(res3.exact.len(), 2000, "min/max override: in-range value matches every seed");
+        assert_eq!(
+            res3.exact.len(),
+            2000,
+            "min/max override: in-range value matches every seed"
+        );
         // A value outside the range never matches.
         let must4 = HashMap::from([(0, 50.0)]);
         let res4 = find_matches(3, 6, 6, &must4, &HashMap::new(), &resalter2);
