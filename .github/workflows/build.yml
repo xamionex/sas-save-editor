@@ -24,7 +24,6 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             platform: windows
-            bin: ".exe"
           - os: macos-latest
             target: x86_64-apple-darwin
             platform: macos
@@ -53,30 +52,40 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - name: Build release
-        run: cargo zigbuild --release --target ${{ matrix.zig_target || matrix.target }}
+      - name: Build sas1 edition
+        run: cargo zigbuild --release --target ${{ matrix.zig_target || matrix.target }} --bin sas1-save-editor
 
-      - name: Strip binary
+      - name: Build sas2 edition
+        run: cargo zigbuild --release --target ${{ matrix.zig_target || matrix.target }} --bin sas2-save-editor
+
+      - name: Strip binaries
         if: matrix.platform != 'windows'
-        run: strip "target/${{ matrix.target }}/release/${{ github.event.repository.name }}"
+        run: |
+          strip "target/${{ matrix.target }}/release/sas1-save-editor"
+          strip "target/${{ matrix.target }}/release/sas2-save-editor"
 
-      - name: Package Standard ZIP (Ultra Compression)
+      - name: Package edition ZIPs (Ultra Compression)
         shell: pwsh
         run: |
-          $name = "${{ github.event.repository.name }}"
-          $binName = if ("${{ matrix.platform }}" -eq "windows") { "$name.exe" } else { "$name" }
-          $binPath = "target/${{ matrix.target }}/release/$binName"
-          $zipName = "$name-${{ matrix.platform }}.zip"
+          $platform = "${{ matrix.platform }}"
+          $exe = if ($platform -eq "windows") { ".exe" } else { "" }
+          $root = (Get-Location).Path
 
-          mkdir staging
-          Copy-Item $binPath -Destination "staging/$binName"
-          
-          # Include README/LICENSE if they exist for NexusMods users
-          Get-ChildItem -Path "." -Include "README*", "LICENSE*" | Copy-Item -Destination "staging/"
+          foreach ($edition in @("sas1", "sas2")) {
+            $binName = "$edition-save-editor"
+            $binPath = "target/${{ matrix.target }}/release/$binName$exe"
+            $zipName = "$binName-$platform.zip"
+            $stage = "staging/$edition"
 
-          cd staging
-          # 7z creates a standard ZIP that anyone can open without 7-Zip installed
-          7z a -tzip -mx=9 -mpass=15 "../$zipName" *
+            New-Item -ItemType Directory -Force -Path $stage | Out-Null
+            Copy-Item $binPath -Destination $stage
+            Copy-Item "README.md", "LICENSE" -Destination $stage
+
+            Push-Location $stage
+            # 7z creates a standard ZIP that anyone can open without 7-Zip installed
+            7z a -tzip -mx=9 -mpass=15 (Join-Path $root $zipName) * | Out-Null
+            Pop-Location
+          }
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v6
