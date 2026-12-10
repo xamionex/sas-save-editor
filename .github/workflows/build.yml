@@ -79,7 +79,6 @@ jobs:
 
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
             Copy-Item $binPath -Destination $stage
-            Copy-Item "README.md", "LICENSE" -Destination $stage
 
             Push-Location $stage
             # 7z creates a standard ZIP that anyone can open without 7-Zip installed
